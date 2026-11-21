@@ -22,7 +22,7 @@
 
 ## 🎬 The situation
 
-<p align="center"><img src="assets/gifs/situation.gif" width="300" alt="Requests flow through a load balancer to three targets; when target 2 fails its health check the balancer skips it"></p>
+<p align="center"><img src="assets/gifs/situation.gif?v=7b181899" width="300" alt="Requests flow through a load balancer to three targets; when target 2 fails its health check the balancer skips it"></p>
 
 *The Clippy Dispatch, Black Friday edition. A newsletter for people who keep the short links alive.*
 
@@ -55,6 +55,15 @@ A load balancer feels like one box. It is really three ideas that work together,
 
 Who watches whom? The balancer watches the servers (health checks). The group watches the balancer's opinion (health check type **ELB**) and replaces whoever it says is unhealthy. Hold on to that sentence, it comes back in Part 5.
 
+> [!NOTE]
+> **Note** Everyone on the course shares one AWS account, so every name and tag carries **your handle** (your IAM user name, shortened). You never set it. Print it once and keep the terminal open:
+>
+> ```bash
+> H=$(bash .lab/handle.sh); echo $H
+> ```
+>
+> Wherever this page says `<handle>`, use that word. Never touch a resource that carries someone else's.
+
 Now the practical part. **Fork** this repository and clone it. `userdata.sh` is the script every new server runs on its first boot: it installs Clippy and sets its `APP_VERSION` to the **instance id**. That means `curl <url>/healthz` tells you *which server answered*. In the console, open **EC2 → Load Balancers** and **EC2 → Auto Scaling Groups** to see the screens you will fill in. You will do the work in the console first and write the CLI commands in `notes.md` as you go.
 
 > [!NOTE]
@@ -67,12 +76,12 @@ Now the practical part. **Fork** this repository and clone it. `userdata.sh` is 
 
 ## Part 1 - Two security groups: who may knock on which door
 
-Create two security groups in the default VPC, both tagged `lab = aws-alb-asg`:
+Create two security groups in the default VPC, both tagged `lab = aws-alb-asg` and `student = <handle>`:
 
 | Name | Inbound rule |
 |------|--------------|
-| `clippy-alb` | port 80 from `0.0.0.0/0` |
-| `clippy-web` | port 80 **from the security group `clippy-alb`** (not from a CIDR) |
+| `clippy-alb-<handle>` | port 80 from `0.0.0.0/0` |
+| `clippy-web-<handle>` | port 80 **from the security group `clippy-alb-<handle>`** (not from a CIDR) |
 
 > [!NOTE]
 > **Predict** After this lab, you find a server's public IP and run `curl http://<that-ip>`. Does it answer? Why, or why not? Test it at the end of Part 4.
@@ -84,8 +93,8 @@ Create two security groups in the default VPC, both tagged `lab = aws-alb-asg`:
 
 ## Part 2 - Launch template and target group: the recipe and the guest list
 
-1. **Launch template** `clippy-web`: Ubuntu 24.04 (the AMI id comes from the public parameter `/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`), `t3.micro`, security group `clippy-web`, **IMDSv2 required**, the contents of `userdata.sh` as user data, and the instance tags `lab = aws-alb-asg` and `Name = clippy-web`.
-2. **Target group** `clippy-web`: HTTP port 80 in the default VPC, health check path `/healthz`, interval 10 seconds, healthy threshold 2, unhealthy threshold 2, timeout 5.
+1. **Launch template** `clippy-web-<handle>`: Ubuntu 24.04 (the AMI id comes from the public parameter `/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`), `t3.micro`, security group `clippy-web-<handle>`, **IMDSv2 required**, the contents of `userdata.sh` as user data, and the instance tags `lab = aws-alb-asg`, `student = <handle>` and `Name = clippy-web-<handle>`.
+2. **Target group** `clippy-web-<handle>`: HTTP port 80 in the default VPC, health check path `/healthz`, interval 10 seconds, healthy threshold 2, unhealthy threshold 2, timeout 5.
 
 > [!NOTE]
 > **Think** The health check path is `/healthz`, not `/`. Clippy also has `/readyz`. What would each choose to report if the database were down, and which one should a load balancer use?
@@ -94,7 +103,7 @@ Create two security groups in the default VPC, both tagged `lab = aws-alb-asg`:
 
 ## Part 3 - The load balancer: the front door
 
-Create an **Application Load Balancer** `clippy-alb`: internet-facing, security group `clippy-alb`, **one public subnet in each of at least two availability zones**, and a listener on port 80 that forwards to the target group. Note its DNS name.
+Create an **Application Load Balancer** `clippy-alb-<handle>`: internet-facing, security group `clippy-alb-<handle>`, **one public subnet in each of at least two availability zones**, and a listener on port 80 that forwards to the target group. Note its DNS name.
 
 > [!NOTE]
 > **Predict** The balancer exists, but the target group is empty. What does `curl http://<dns-name>` return right now? (Try it. Reading an error message you predicted is a small pleasure.)
@@ -103,7 +112,7 @@ Create an **Application Load Balancer** `clippy-alb`: internet-facing, security 
 
 ## Part 4 - The Auto Scaling group: the team that replaces itself
 
-Create the group `clippy-web` from the launch template:
+Create the group `clippy-web-<handle>` from the launch template:
 
 - minimum **2**, desired 2, maximum **4**, in subnets of **two availability zones**;
 - attached to the target group;
@@ -113,9 +122,9 @@ Create the group `clippy-web` from the launch template:
 Wait for the targets to become `healthy` (the servers take two to four minutes to install Clippy):
 
 ```bash
-TG=$(aws elbv2 describe-target-groups --names clippy-web --query 'TargetGroups[0].TargetGroupArn' --output text)
+TG=$(aws elbv2 describe-target-groups --names clippy-web-$H --query 'TargetGroups[0].TargetGroupArn' --output text)
 aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].[Target.Id,TargetHealth.State]' --output text
-DNS=$(aws elbv2 describe-load-balancers --names clippy-alb --query 'LoadBalancers[0].DNSName' --output text)
+DNS=$(aws elbv2 describe-load-balancers --names clippy-alb-$H --query 'LoadBalancers[0].DNSName' --output text)
 for i in 1 2 3 4 5 6; do curl -s http://$DNS/healthz; echo; done
 ```
 
@@ -128,7 +137,7 @@ The `version` field changes: the balancer is spreading requests over two servers
 
 ## Part 5 - The main event: kill a server on purpose
 
-<p align="center"><img src="assets/gifs/recon.gif" width="640" alt="Terminal recording: verify.sh on the empty account failing because no health check, listener or Auto Scaling group exists yet"></p>
+<p align="center"><img src="assets/gifs/recon.gif?v=05e667b0" width="640" alt="Terminal recording: verify.sh on the empty account failing because no health check, listener or Auto Scaling group exists yet"></p>
 
 In one terminal, hit the URL five times a second:
 
@@ -142,7 +151,7 @@ while true; do for i in 1 2 3 4 5; do curl -s -o /dev/null -m 3 -w '%{http_code}
 In another terminal, terminate one of the servers (console, or `aws ec2 terminate-instances`). Watch the first terminal and then the group's activity:
 
 ```bash
-aws autoscaling describe-scaling-activities --auto-scaling-group-name clippy-web --max-items 5 --query 'Activities[].[Description,Cause]' --output text
+aws autoscaling describe-scaling-activities --auto-scaling-group-name clippy-web-$H --max-items 5 --query 'Activities[].[Description,Cause]' --output text
 ```
 
 You will probably see a few errors (`502` or `000`) for several seconds, then only `200`, then, a few minutes later, a replacement joins.
@@ -156,7 +165,7 @@ Here is the part the newsletter likes best. Look at your own timeline and fill i
 
 ## Part 6 - Prove it
 
-<p align="center"><img src="assets/gifs/verify.gif" width="640" alt="Terminal recording: verify.sh after one server was terminated on purpose and replaced, ending with ALL CHECKS PASSED 19 of 19"></p>
+<p align="center"><img src="assets/gifs/verify.gif?v=a2597c04" width="640" alt="Terminal recording: verify.sh after one server was terminated on purpose and replaced, ending with ALL CHECKS PASSED 19 of 19"></p>
 
 ```bash
 ./verify.sh
@@ -165,7 +174,7 @@ Here is the part the newsletter likes best. Look at your own timeline and fill i
 It reads the real load balancer, target group, group, policies and security groups, sends 20 requests, checks they were answered by at least two different servers, and looks for the terminated-and-replaced server in the activity history. Fix what is red and run it again until it ends with **ALL CHECKS PASSED**.
 
 > [!TIP]
-> **Stuck?** Targets stay `unhealthy`: read the reason in `describe-target-health`, check the security group on the servers and give the user data time. `unhealthy` forever with `Request timed out`: the `clippy-web` group must allow port 80 from the `clippy-alb` group. A server keeps being replaced: the grace period is shorter than the install time. `DNS name not found` for the first minute is normal.
+> **Stuck?** Targets stay `unhealthy`: read the reason in `describe-target-health`, check the security group on the servers and give the user data time. `unhealthy` forever with `Request timed out`: the `clippy-web-<handle>` group must allow port 80 from the `clippy-alb-<handle>` group. A server keeps being replaced: the grace period is shorter than the install time. `DNS name not found` for the first minute is normal.
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>
 
@@ -181,7 +190,7 @@ It reads the real load balancer, target group, group, policies and security grou
 <!-- teardown:start (generated by labs.py, do not edit) -->
 ## Tear down (mandatory)
 
-<p align="center"><img src="assets/gifs/teardown.gif" width="640" alt="Terminal recording: teardown.sh deleting the Auto Scaling group, load balancer and security groups, then verify-teardown.sh ending with TEARDOWN VERIFIED 6 of 6"></p>
+<p align="center"><img src="assets/gifs/teardown.gif?v=49b5b6ee" width="640" alt="Terminal recording: teardown.sh deleting the Auto Scaling group, load balancer and security groups, then verify-teardown.sh ending with TEARDOWN VERIFIED 6 of 6"></p>
 
 Resources left behind cost money, keep doors open and pollute the next lab. Removing what you created is part of the job, so it is part of the submission: **you must prove it is gone**.
 
