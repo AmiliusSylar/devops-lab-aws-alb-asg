@@ -1,16 +1,14 @@
 # LAB | AWS: The Load Balancer That Survives a Dead Server
 
+**In short:** Clippy runs on one server, so when that server dies the links die with it. You put two servers behind a load balancer, kill one on purpose, and watch the links keep working.
+
+| You start with | You finish with |
+|----------------|-----------------|
+| nothing: you build every piece yourself, in your default VPC | a load balancer and an Auto Scaling group of two servers in two zones that replaces a dead server by itself, and a clean teardown |
+
 ## The situation
 
-*The Clippy Dispatch, Black Friday edition. A newsletter for people who keep the short links alive.*
-
-Hello, and welcome. This week's story is a true one, with the names changed to protect the embarrassed.
-
-A big retail customer launched its Black Friday campaign. Every poster, every e-mail and every screen in forty shops carried a Clippy short link. At 08:02 the single server that Clippy lived on ran out of memory, restarted, and was gone for four minutes. Four minutes does not sound like much. It is, if you count it in *customers standing in front of a QR code that says "error"*.
-
-(An aside, because every good newsletter has one: the server was not even busy. It had been running for 214 days and nobody had restarted it since the last time someone said "we should restart it". Servers have feelings too.)
-
-The fix is the oldest trick in the book, and today you build it with your own hands: an **Application Load Balancer** in front of an **Auto Scaling group** of two servers in two availability zones. If one server dies, the balancer stops sending it traffic within seconds, and the group starts a replacement by itself. Then comes the fun part: you kill a server **on purpose** while you watch the URL, and read what happens, second by second.
+On Black Friday, a shop chain printed Clippy short links on every poster. At 08:02 the single server behind them ran out of memory and was gone for four minutes, while customers scanned QR codes that said "error". The fix is the classic one: an **Application Load Balancer** in front of an **Auto Scaling group** of two servers in two availability zones. You build it, then you terminate a server while you watch the URL.
 
 > **Your mission**
 > - Build the chain: security groups, launch template, target group, load balancer, Auto Scaling group, scaling policy
@@ -126,7 +124,7 @@ You will probably see a few errors (`502` or `000`) for several seconds, then on
 
 > **Think** Why were there errors at all? Multiply the health check interval by the unhealthy threshold: that is how long the balancer keeps sending traffic to a dead server. How would you shrink that window, and what would you pay for it (more health check traffic, more false alarms)?
 
-Here is the part the newsletter likes best. Look at your own timeline and fill in four numbers in `notes.md`: when you terminated the server, when the first error appeared, when the last error appeared, and when the replacement became `healthy`. Three delays add up (the balancer notices, the group reacts, the new server boots), and none of them is zero.
+This is the most interesting part. Look at your own timeline and fill in four numbers in `notes.md`: when you terminated the server, when the first error appeared, when the last error appeared, and when the replacement became `healthy`. Three delays add up (the balancer notices, the group reacts, the new server boots), and none of them is zero.
 
 ---
 
