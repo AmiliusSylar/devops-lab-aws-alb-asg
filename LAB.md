@@ -20,6 +20,22 @@ On Black Friday, a shop chain printed Clippy short links on every poster. At 08:
 
 ---
 
+## Words you will meet
+
+| Word | In plain words |
+|------|----------------|
+| **availability zone (AZ)** | one separate data centre of a region. Two servers in two AZs survive the loss of one building |
+| **load balancer (ALB)** | one address that spreads requests over several servers |
+| **listener** | the part of the balancer that accepts requests on a port (here 80) |
+| **target group** | the list of servers behind the balancer, with a health check |
+| **health check** | a request the balancer sends every few seconds ("`/healthz`?"). A server that stops answering gets no traffic |
+| **launch template** | the recipe for one server: image, size, firewall, start-up script |
+| **Auto Scaling group (ASG)** | the team that owns the servers: it keeps the number you asked for, replaces dead ones and adds more under load |
+| **grace period** | how long a brand-new server is left alone before its health is judged |
+| **target tracking** | a scaling rule like a thermostat: "keep average CPU near 50%" |
+
+---
+
 ## Part 0 - Before you build: the map
 
 A load balancer feels like one box. It is really three ideas that work together, and most "it does not work" moments come from mixing them up:
@@ -64,6 +80,21 @@ Create two security groups in the default VPC, both tagged `lab = aws-alb-asg` a
 ## Part 2 - Launch template and target group: the recipe and the guest list
 
 1. **Launch template** `clippy-web-<handle>`: Ubuntu 24.04 (the AMI id comes from the public parameter `/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`), `t3.micro`, security group `clippy-web-<handle>`, **IMDSv2 required**, the contents of `userdata.sh` as user data, and the instance tags `lab = aws-alb-asg`, `student = <handle>` and `Name = clippy-web-<handle>`.
+
+<details>
+<summary>Show how to get the image id and the subnets</summary>
+
+```bash
+aws ssm get-parameter --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
+  --query Parameter.Value --output text
+aws ec2 describe-subnets --filters Name=default-for-az,Values=true \
+  --query 'Subnets[].[SubnetId,AvailabilityZone]' --output table
+```
+
+The first prints the `ami-...` id to use in the launch template. The second lists the default VPC's subnets and the zone of each: pick **two with different zones** for the balancer and the group.
+
+</details>
+
 2. **Target group** `clippy-web-<handle>`: HTTP port 80 in the default VPC, health check path `/healthz`, interval 10 seconds, healthy threshold 2, unhealthy threshold 2, timeout 5.
 
 > **Think** The health check path is `/healthz`, not `/`. Clippy also has `/readyz`. What would each choose to report if the database were down, and which one should a load balancer use?
