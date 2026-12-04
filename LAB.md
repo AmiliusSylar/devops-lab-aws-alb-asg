@@ -58,7 +58,7 @@ Now the practical part. **Fork** this repository and clone it. `userdata.sh` is 
 
 > **Predict** Two servers, one load balancer. You send 10 requests in a row and print the `version` of each answer. What do you expect to see: all the same, alternating, or random? Write it down now, you will check in Part 4.
 
-> **Think** The servers have no public address in your design (only the load balancer is reachable). Yet they must download packages from the internet at boot. In the default VPC they do have public IPs; in a real VPC what would give them internet access, and what would that cost?
+> **Think** Only the load balancer is meant to be the front door, yet the servers must download packages from the internet at boot. In the default VPC every server gets a public IP, which is why this works (and why Part 1 locks the door with a security group). In a real VPC with private servers, what would give them internet access, and what would that cost? (Week 2, Day 2 comes back to this.)
 
 ---
 
@@ -70,6 +70,13 @@ Create two security groups in the default VPC, both tagged `lab = aws-alb-asg` a
 |------|--------------|
 | `clippy-alb-<handle>` | port 80 from `0.0.0.0/0` |
 | `clippy-web-<handle>` | port 80 **from the security group `clippy-alb-<handle>`** (not from a CIDR) |
+
+<details>
+<summary>Show where to click</summary>
+
+**EC2 → Security Groups → Create security group.** Leave the VPC as the default one. Under **Inbound rules → Add rule**: type **HTTP**; for the source pick **Anywhere-IPv4** for the load balancer group, and **Custom** then start typing `clippy-alb` and choose the *group* (it shows an `sg-...` id) for the server group. Add the tags `lab` and `student` at the bottom. Create the load balancer's group first, because the second one needs it to exist.
+
+</details>
 
 > **Predict** After this lab, you find a server's public IP and run `curl http://<that-ip>`. Does it answer? Why, or why not? Test it at the end of Part 4.
 
@@ -97,6 +104,15 @@ The first prints the `ami-...` id to use in the launch template. The second list
 
 2. **Target group** `clippy-web-<handle>`: HTTP port 80 in the default VPC, health check path `/healthz`, interval 10 seconds, healthy threshold 2, unhealthy threshold 2, timeout 5.
 
+<details>
+<summary>Show where to click</summary>
+
+**Launch template:** **EC2 → Launch Templates → Create launch template**. Tick *Provide guidance...* only if you like; the fields that matter are the AMI (paste the id), instance type, **Security groups** (pick `clippy-web-<handle>`, and leave *Subnet* empty), **Resource tags** (set *Resource types* to **Instances** for each tag) and, under **Advanced details**: **Metadata version → V2 only (token required)** and **User data** (paste `userdata.sh`).
+
+**Target group:** **EC2 → Target Groups → Create target group**. Choose type **Instances**, protocol **HTTP**, port **80**, the default VPC, then open **Advanced health check settings** for the path, interval and thresholds. On the next page register **no targets**: the Auto Scaling group adds them for you.
+
+</details>
+
 > **Think** The health check path is `/healthz`, not `/`. Clippy also has `/readyz`. What would each choose to report if the database were down, and which one should a load balancer use?
 
 ---
@@ -104,6 +120,13 @@ The first prints the `ami-...` id to use in the launch template. The second list
 ## Part 3 - The load balancer: the front door
 
 Create an **Application Load Balancer** `clippy-alb-<handle>`: internet-facing, security group `clippy-alb-<handle>`, **one public subnet in each of at least two availability zones**, and a listener on port 80 that forwards to the target group. Note its DNS name.
+
+<details>
+<summary>Show where to click</summary>
+
+**EC2 → Load Balancers → Create load balancer → Application Load Balancer.** Scheme **Internet-facing**. In **Network mapping** tick two zones (one subnet each). Remove the `default` security group and pick `clippy-alb-<handle>`. In **Listeners and routing** keep HTTP:80 and choose your target group as the default action. Add the tags, then create it. The DNS name is on the balancer's detail page.
+
+</details>
 
 > **Predict** The balancer exists, but the target group is empty. What does `curl http://<dns-name>` return right now? (Try it. Reading an error message you predicted is a small pleasure.)
 
@@ -118,7 +141,14 @@ Create the group `clippy-web-<handle>` from the launch template:
 - health check type **ELB**, and a **grace period of 300 seconds**;
 - a **target tracking** scaling policy on average CPU utilization, target 50%.
 
-Wait for the targets to become `healthy` (the servers take two to four minutes to install Clippy):
+<details>
+<summary>Show where to click</summary>
+
+**EC2 → Auto Scaling Groups → Create Auto Scaling group.** Step 1: name and launch template. Step 2: the default VPC and **two subnets in different zones**. Step 3: **Attach to an existing load balancer → Choose from your load balancer target groups**, pick yours, and tick **Turn on Elastic Load Balancing health checks**; set the grace period to 300. Step 4: desired 2, min 2, max 4, and **Target tracking scaling policy** (Average CPU, 50). The tags go in step 6 (tick *Tag new instances*).
+
+</details>
+
+Wait for the targets to become `healthy` (the servers take two to four minutes to install Clippy). **While you wait**, write your Part 5 predictions in `notes.md` (will you see errors, for how long, which code first?) and read the ASG's **Activity** tab to watch the two servers launch.
 
 ```bash
 TG=$(aws elbv2 describe-target-groups --names clippy-web-$H --query 'TargetGroups[0].TargetGroupArn' --output text)
