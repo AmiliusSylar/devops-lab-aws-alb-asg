@@ -135,7 +135,7 @@ The first prints the `ami-...` id to use in the launch template. The second list
 <details>
 <summary>Show where to click</summary>
 
-**Launch template:** **EC2 → Launch Templates → Create launch template**. Tick *Provide guidance...* only if you like; the fields that matter are the AMI (paste the id), instance type, **Security groups** (pick `clippy-web-<handle>`, and leave *Subnet* empty), **Resource tags** (set *Resource types* to **Instances** for each tag) and, under **Advanced details**: **Metadata version → V2 only (token required)** and **User data** (paste `userdata.sh`).
+**Launch template:** **EC2 → Launch Templates → Create launch template**. Tick *Provide guidance...* only if you like; the fields that matter are the AMI (paste the id), instance type, **Security groups** (pick `clippy-web-<handle>`, and leave *Subnet* empty), **Resource tags** (the section starts empty: click **Add new tag** first, then fill in *Key* and *Value* and set *Resource types* to **Instances**; repeat **Add new tag** for each tag) and, under **Advanced details**: **Metadata version → V2 only (token required)** and **User data** (paste `userdata.sh`).
 
 **Target group:** **EC2 → Target Groups → Create target group**. Choose type **Instances**, protocol **HTTP**, port **80**, the default VPC, then open **Advanced health check settings** for the path, interval and thresholds. On the next page register **no targets**: the Auto Scaling group adds them for you.
 
